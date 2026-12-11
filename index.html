@@ -2,218 +2,617 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Private Drift Sim Prototype</title>
+    <title>Private JDM Drift Sim (Smoke & Audio Edition)</title>
     <style>
-        body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; }
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; overflow: hidden; background: #0d0d12; color: #fff; }
+        
+        /* Top-Left Telemetry HUD */
         #hud {
-            position: absolute; top: 20px; left: 20px; color: #fff;
-            background: rgba(0, 0, 0, 0.6); padding: 15px; border-radius: 8px;
-            pointer-events: none; user-select: none;
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(15, 15, 22, 0.85); border-left: 4px solid #ff2a55;
+            padding: 15px 20px; border-radius: 6px; user-select: none;
+            backdrop-filter: blur(4px);
         }
-        .stat { font-size: 20px; margin-bottom: 5px; font-weight: bold; }
-        .sub { font-size: 13px; color: #aaa; }
+        .score-val { font-size: 28px; font-weight: 900; color: #00ffcc; letter-spacing: 1px; }
+        .stat-row { font-size: 15px; margin-top: 4px; color: #ddd; font-weight: 600; }
+        .controls-hint { font-size: 12px; color: #888; margin-top: 10px; }
+        #audio-btn {
+            margin-top: 10px; padding: 5px 10px; background: #222230; border: 1px solid #00ffcc;
+            color: #00ffcc; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 4px;
+        }
+        #audio-btn.active { background: #00ffcc; color: #000; }
+
+        /* Top-Right Car Selector & Dyno Stand */
+        #dyno-panel {
+            position: absolute; top: 20px; right: 20px; width: 280px;
+            background: rgba(15, 15, 22, 0.88); border: 1px solid #333;
+            padding: 15px; border-radius: 8px; backdrop-filter: blur(6px);
+        }
+        #dyno-panel h3 { margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #00ffcc; letter-spacing: 1px; }
+        
+        .car-select { display: flex; gap: 6px; margin-bottom: 15px; }
+        .car-btn {
+            flex: 1; padding: 8px 0; background: #222230; border: 1px solid #444;
+            color: #fff; font-weight: bold; cursor: pointer; border-radius: 4px; transition: 0.2s;
+        }
+        .car-btn:hover { background: #333348; }
+        .car-btn.active { background: #ff2a55; border-color: #ff2a55; }
+
+        .slider-group { margin-bottom: 10px; }
+        .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: #ccc; margin-bottom: 3px; }
+        input[type=range] { width: 100%; accent-color: #00ffcc; cursor: pointer; }
+        
+        .upload-btn {
+            width: 100%; margin-top: 8px; padding: 7px; background: #1c1c28;
+            border: 1px dashed #666; color: #aaa; font-size: 11px; cursor: pointer; border-radius: 4px;
+        }
+        .upload-btn:hover { border-color: #00ffcc; color: #fff; }
     </style>
 </head>
 <body>
+
     <div id="hud">
-        <div class="stat" id="score">DRIFT SCORE: 0</div>
-        <div class="stat" id="angle">ANGLE: 0°</div>
-        <div class="sub">Controls: WASD / Arrows to Drive | SPACE for Handbrake</div>
+        <div class="score-val" id="score">0 PTS</div>
+        <div class="stat-row" id="angle">ANGLE: 0° | SPEED: 0 KM/H</div>
+        <div class="stat-row" id="clip-status" style="color: #ffaa00;">CLIPPING ZONE: NONE</div>
+        <div class="controls-hint">WASD / Arrows: Drive | SPACE: Handbrake | R: Reset</div>
+        <button id="audio-btn" onclick="initAudio()">🔊 CLICK OR PRESS GAS FOR AUDIO</button>
     </div>
 
-    <!-- Load Three.js from CDN -->
-    <script src="https://cloudflare.com"></script>
-    <script>
-        // 1. SCENE SETUP
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x1a1a2e);
-        scene.fog = new THREE.Fog(0x1a1a2e, 40, 180);
+    <div id="dyno-panel">
+        <h3>Garage Selection</h3>
+        <div class="car-select">
+            <button class="car-btn active" onclick="selectCar('S13', this)">S13</button>
+            <button class="car-btn" onclick="selectCar('S14', this)">S14</button>
+            <button class="car-btn" onclick="selectCar('R32', this)">R32</button>
+        </div>
 
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        <h3>Dyno Stand Tuning</h3>
+        <div class="slider-group">
+            <div class="slider-label"><span>Horsepower (Engine)</span><span id="val-hp">500 HP</span></div>
+            <input type="range" id="tune-hp" min="30" max="90" value="50">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Steering Angle (Ackermann)</span><span id="val-steer">56°</span></div>
+            <input type="range" id="tune-steer" min="40" max="75" value="56">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Rear Tire Grip (Adhesion)</span><span id="val-grip">93%</span></div>
+            <input type="range" id="tune-grip" min="15" max="45" value="26">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Front Camber (Visual)</span><span id="val-camber">-6°</span></div>
+            <input type="range" id="tune-camber" min="0" max="15" value="6">
+        </div>
+
+        <input type="file" id="glb-input" accept=".glb,.gltf" style="display:none" onchange="loadCustomGLB(event)">
+        <button class="upload-btn" onclick="document.getElementById('glb-input').click()">+ Load Custom .GLB Model</button>
+    </div>
+
+    <!-- Valid Three.js & GLTFLoader CDNs -->
+    <script src="https://cloudflare.com"></script>
+    <script src="https://jsdelivr.net"></script>
+
+    <script>
+        // ==========================================
+        // 1. WEB AUDIO SYNTHESIZER (ENGINE, TURBO BOV, TIRE SCREECH)
+        // ==========================================
+        let audioCtx = null;
+        let engineOsc1, engineOsc2, engineGain, engineFilter;
+        let screechGain, screechFilter;
+        let noiseBuffer = null;
+        let turboBoost = 0;
+        let wasThrottlePressed = false;
+
+        function initAudio() {
+            if (audioCtx) {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return;
+            }
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+
+            // Create White Noise Buffer (Used for Tire Screech & Turbo Blow-off)
+            const bufferSize = audioCtx.sampleRate * 2;
+            noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+            // --- ENGINE SYNTH (Dual Sawtooth + Lowpass Filter) ---
+            engineOsc1 = audioCtx.createOscillator();
+            engineOsc2 = audioCtx.createOscillator();
+            engineOsc1.type = 'sawtooth';
+            engineOsc2.type = 'triangle';
+            engineOsc1.frequency.value = 55;
+            engineOsc2.frequency.value = 110;
+
+            engineFilter = audioCtx.createBiquadFilter();
+            engineFilter.type = 'lowpass';
+            engineFilter.frequency.value = 280;
+
+            engineGain = audioCtx.createGain();
+            engineGain.gain.value = 0.08;
+
+            engineOsc1.connect(engineFilter);
+            engineOsc2.connect(engineFilter);
+            engineFilter.connect(engineGain);
+            engineGain.connect(audioCtx.destination);
+
+            engineOsc1.start();
+            engineOsc2.start();
+
+            // --- TIRE SCREECH SYNTH (Bandpass Filtered Noise) ---
+            const screechSource = audioCtx.createBufferSource();
+            screechSource.buffer = noiseBuffer;
+            screechSource.loop = true;
+
+            screechFilter = audioCtx.createBiquadFilter();
+            screechFilter.type = 'bandpass';
+            screechFilter.frequency.value = 1350;
+            screechFilter.Q.value = 9.0;
+
+            screechGain = audioCtx.createGain();
+            screechGain.gain.value = 0.0;
+
+            screechSource.connect(screechFilter);
+            screechFilter.connect(screechGain);
+            screechGain.connect(audioCtx.destination);
+            screechSource.start();
+
+            const btn = document.getElementById('audio-btn');
+            btn.innerText = '🔊 AUDIO ACTIVE';
+            btn.classList.add('active');
+        }
+
+        function triggerBlowOffValve() {
+            if (!audioCtx || turboBoost < 0.35) return;
+            const bovSource = audioCtx.createBufferSource();
+            bovSource.buffer = noiseBuffer;
+
+            const bovFilter = audioCtx.createBiquadFilter();
+            bovFilter.type = 'bandpass';
+            bovFilter.frequency.setValueAtTime(3200, audioCtx.currentTime);
+            bovFilter.frequency.exponentialRampToValueAtTime(1400, audioCtx.currentTime + 0.35);
+            bovFilter.Q.value = 4.5;
+
+            const bovGain = audioCtx.createGain();
+            bovGain.gain.setValueAtTime(0.14 * turboBoost, audioCtx.currentTime);
+            bovGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.38);
+
+            bovSource.connect(bovFilter);
+            bovFilter.connect(bovGain);
+            bovGain.connect(audioCtx.destination);
+
+            bovSource.start();
+            bovSource.stop(audioCtx.currentTime + 0.4);
+            turboBoost = 0;
+        }
+
+        // ==========================================
+        // 2. SCENE, CAMERA & RENDERER
+        // ==========================================
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x12141d);
+        scene.fog = new THREE.Fog(0x12141d, 60, 260);
+
+        const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1000);
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(50, 100, 50);
-        scene.add(dirLight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+        sun.position.set(60, 120, 40);
+        scene.add(sun);
 
-        // Track Grid (Visual reference for speed/sliding)
-        const gridHelper = new THREE.GridHelper(600, 120, 0x00ffcc, 0x333344);
-        scene.add(gridHelper);
+        // ==========================================
+        // 3. CLOSED CIRCUIT TRACK & CLIPPING ZONES
+        // ==========================================
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(800, 800),
+            new THREE.MeshStandardMaterial({ color: 0x1e2229, roughness: 0.9 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
 
-        // 2. CAR MESH (Placeholder Box Body + Spoiler)
-        const carGroup = new THREE.Group();
-        const bodyGeo = new THREE.BoxGeometry(2, 0.8, 4.4);
-        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff2a55, roughness: 0.3 });
-        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
-        bodyMesh.position.y = 0.6;
-        carGroup.add(bodyMesh);
-
-        const cabinGeo = new THREE.BoxGeometry(1.6, 0.6, 2.2);
-        const cabinMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
-        const cabinMesh = new THREE.Mesh(cabinGeo, cabinMat);
-        cabinMesh.position.set(0, 1.2, -0.2);
-        carGroup.add(cabinMesh);
-
-        scene.add(carGroup);
-
-        // Tire Marks Array
-        const skidMarks = [];
-        const skidMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
-        const skidGeo = new THREE.PlaneGeometry(0.4, 0.6);
-        skidGeo.rotateX(-Math.PI / 2);
-
-        // 3. CARX-STYLE DRIFT PHYSICS VARIABLES
-        const physics = {
-            pos: new THREE.Vector3(0, 0, 0),
-            vel: new THREE.Vector3(0, 0, 0),
-            heading: 0,           // Car facing angle (radians)
-            angularVel: 0,        // Spin speed
-            steerAngle: 0,        // Front wheel angle
-            
-            // Tuning Parameters (Tweak these to change drift feel!)
-            enginePower: 48,      // Acceleration force
-            brakePower: 35,       // Braking force
-            maxSteer: 0.65,       // Max steering angle (radians)
-            steerSpeed: 4.5,      // How fast wheels turn
-            turnSpeed: 3.4,       // Rotational responsiveness
-            lateralGrip: 2.8,     // Lower = more slide/ice; Higher = more grip
-            handbrakeGrip: 0.8,   // Grip when holding Spacebar
-            rollingDrag: 0.985,   // Air/rolling resistance
-            angularDrag: 0.88     // Stops car from spinning out uncontrollably
-        };
-
-        let driftScore = 0;
-
-        // 4. INPUT HANDLING
-        const keys = { w: false, a: false, s: false, d: false, space: false };
-        window.addEventListener('keydown', (e) => {
-            const k = e.key.toLowerCase();
-            if (k === 'w' || k === 'arrowup') keys.w = true;
-            if (k === 's' || k === 'arrowdown') keys.s = true;
-            if (k === 'a' || k === 'arrowleft') keys.a = true;
-            if (k === 'd' || k === 'arrowright') keys.d = true;
-            if (e.code === 'Space') keys.space = true;
-        });
-        window.addEventListener('keyup', (e) => {
-            const k = e.key.toLowerCase();
-            if (k === 'w' || k === 'arrowup') keys.w = false;
-            if (k === 's' || k === 'arrowdown') keys.s = false;
-            if (k === 'a' || k === 'arrowleft') keys.a = false;
-            if (k === 'd' || k === 'arrowright') keys.d = false;
-            if (e.code === 'Space') keys.space = false;
-        });
-
-        // 5. MAIN PHYSICS & RENDER LOOP
-        const clock = new THREE.Clock();
-
-        function animate() {
-            requestAnimationFrame(animate);
-            const dt = Math.min(clock.getDelta(), 0.05); // Cap delta time
-
-            // Forward and Right direction vectors based on car heading
-            const forward = new THREE.Vector3(Math.sin(physics.heading), 0, Math.cos(physics.heading));
-            const right = new THREE.Vector3(Math.cos(physics.heading), 0, -Math.sin(physics.heading));
-
-            // Steering input
-            let targetSteer = 0;
-            if (keys.a) targetSteer += physics.maxSteer;
-            if (keys.d) targetSteer -= physics.maxSteer;
-            physics.steerAngle += (targetSteer - physics.steerAngle) * physics.steerSpeed * dt;
-
-            // Throttle & Braking
-            if (keys.w) {
-                physics.vel.addScaledVector(forward, physics.enginePower * dt);
-            }
-            if (keys.s) {
-                physics.vel.addScaledVector(forward, -physics.brakePower * dt);
-            }
-
-            // Decompose velocity into Forward speed and Sideways (Lateral) slip speed
-            let forwardSpeed = physics.vel.dot(forward);
-            let lateralSpeed = physics.vel.dot(right);
-
-            // Apply Rotation (Car turns based on speed and steering)
-            if (Math.abs(forwardSpeed) > 0.5) {
-                const dir = forwardSpeed > 0 ? 1 : -1;
-                const handbrakeBoost = keys.space ? 1.35 : 1.0; // Handbrake kicks rear out
-                physics.angularVel += physics.steerAngle * physics.turnSpeed * dir * handbrakeBoost * dt;
-            }
-            physics.heading += physics.angularVel * dt;
-            physics.angularVel *= physics.angularDrag;
-
-            // Apply Lateral Friction (The core of CarX drift physics)
-            const currentGrip = keys.space ? physics.handbrakeGrip : physics.lateralGrip;
-            lateralSpeed -= lateralSpeed * Math.min(currentGrip * dt, 1);
-
-            // Reconstruct final velocity vector
-            physics.vel.copy(forward).multiplyScalar(forwardSpeed).addScaledVector(right, lateralSpeed);
-            physics.vel.multiplyScalar(physics.rollingDrag);
-
-            // Update Car Position & Rotation
-            physics.pos.addScaledVector(physics.vel, dt);
-            carGroup.position.copy(physics.pos);
-            carGroup.rotation.y = physics.heading;
-
-            // Body Roll (Visual tilt when drifting)
-            bodyMesh.rotation.z = THREE.MathUtils.clamp(-lateralSpeed * 0.015, -0.15, 0.15);
-
-            // Calculate Drift Angle & Score
-            const speed = physics.vel.length();
-            let slipAngleDeg = 0;
-            if (speed > 4) {
-                const velDir = physics.vel.clone().normalize();
-                const dot = THREE.MathUtils.clamp(forward.dot(velDir), -1, 1);
-                slipAngleDeg = Math.round(Math.acos(dot) * (180 / Math.PI));
-            }
-
-            // Award points & spawn skid marks if sliding between 12° and 85°
-            if (slipAngleDeg > 12 && slipAngleDeg < 85 && speed > 6) {
-                driftScore += Math.round(slipAngleDeg * speed * dt * 2);
-                spawnSkidMarks();
-            }
-
-            // Update HUD
-            document.getElementById('score').innerText = `DRIFT SCORE: ${driftScore.toLocaleString()}`;
-            document.getElementById('angle').innerText = `ANGLE: ${slipAngleDeg}°`;
-
-            // Smooth Chase Camera (Lags slightly behind drift angle like CarX)
-            const camOffset = new THREE.Vector3(0, 4.5, -10).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
-            const targetCamPos = physics.pos.clone().add(camOffset);
-            camera.position.lerp(targetCamPos, 6 * dt);
-            camera.lookAt(physics.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
-
-            renderer.render(scene, camera);
-        }
-
-        function spawnSkidMarks() {
-            [-0.8, 0.8].forEach(sideOffset => {
-                const mark = new THREE.Mesh(skidGeo, skidMat);
-                const offset = new THREE.Vector3(sideOffset, 0.02, -1.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
-                mark.position.copy(physics.pos).add(offset);
-                mark.rotation.y = physics.heading;
-                scene.add(mark);
-                skidMarks.push(mark);
-
-                if (skidMarks.length > 300) {
-                    const old = skidMarks.shift();
-                    scene.remove(old);
-                }
-            });
-        }
-
-        // Handle Window Resize
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        animate();
-    </script>
+        const trackPoints = [
+            new THREE.Vector3(0, 0.05, 0),
+            new THREE.Vector3(0, 0.05, 90),
+new THREE.Vector3(45, 0.05, 130),
+new THREE.Vector3(110, 0.05, 110),
+new THREE.Vector3(120, 0.05, 45),
+new THREE.Vector3(75, 0.05, 10),
+new THREE.Vector3(120, 0.05, -45),
+new THREE.Vector3(90, 0.05, -110),
+new THREE.Vector3(20, 0.05, -100),
+new THREE.Vector3(-10, 0.05, -50)
+];
+const trackCurve = new THREE.CatmullRomCurve3(trackPoints, true);
+const divisions = 250;
+const roadWidth = 18;
+const trackGeo = new THREE.BufferGeometry();
+const vertices = [];
+for (let i = 0; i <= divisions; i++) {
+const t = i / divisions;
+const pt = trackCurve.getPointAt(t);
+const tangent = trackCurve.getTangentAt(t);
+const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+const left = pt.clone().addScaledVector(normal, roadWidth / 2);
+const right = pt.clone().addScaledVector(normal, -roadWidth / 2);
+vertices.push(left.x, 0.06, left.z, right.x, 0.06, right.z);
+}
+const indices = [];
+for (let i = 0; i < divisions; i++) {
+const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+indices.push(a, b, c, b, d, c);
+}
+trackGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+trackGeo.setIndex(indices);
+trackGeo.computeVertexNormals();
+scene.add(new THREE.Mesh(trackGeo, new THREE.MeshStandardMaterial({ color: 0x2b2d36, roughness: 0.7 })));
+const clippingZones = [
+{ pos: new THREE.Vector3(114, 0.2, 114), radius: 11, label: "OUTER ZONE 1" },
+{ pos: new THREE.Vector3(124, 0.2, -45), radius: 11, label: "OUTER ZONE 2" },
+{ pos: new THREE.Vector3(92, 0.2, -114), radius: 11, label: "HAIRPIN CLIP" }
+];
+clippingZones.forEach(zone => {
+const ring = new THREE.Mesh(
+new THREE.RingGeometry(zone.radius - 1.2, zone.radius, 32),
+new THREE.MeshBasicMaterial({ color: 0x00ffcc, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.copy(zone.pos);
+scene.add(ring);
+});
+// ==========================================
+// 4. JDM CAR BUILDER (S13, S14, R32)
+// ==========================================
+const carContainer = new THREE.Group();
+scene.add(carContainer);
+let bodyPivot = new THREE.Group();
+carContainer.add(bodyPivot);
+let wheels = [];
+const carPresets = {
+S13: { color: 0x2a9d8f, hp: 50, steer: 0.62, grip: 2.6, pitchBase: 55 },
+S14: { color: 0xe63946, hp: 58, steer: 0.60, grip: 2.8, pitchBase: 60 },
+R32: { color: 0x3a506b, hp: 68, steer: 0.56, grip: 3.2, pitchBase: 72 } // Higher RB26 pitch
+};
+let currentPitchBase = 55;
+function buildCarMesh(modelKey) {
+while(bodyPivot.children.length > 0) bodyPivot.remove(bodyPivot.children[0]);
+wheels.forEach(w => carContainer.remove(w.pivot));
+wheels = [];
+const preset = carPresets[modelKey];
+currentPitchBase = preset.pitchBase;
+const paintMat = new THREE.MeshStandardMaterial({ color: preset.color, metalness: 0.4, roughness: 0.25 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x111115, roughness: 0.5 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x090c10, metalness: 0.8, roughness: 0.1 });
+const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.65, 4.5), paintMat);
+chassis.position.y = 0.55;
+bodyPivot.add(chassis);
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.55, 2.1), glassMat);
+cabin.position.set(0, 1.1, -0.25);
+bodyPivot.add(cabin);
+if (modelKey === 'S13') {
+[-0.6, 0.6].forEach(x => {
+const popup = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.35), paintMat);
+popup.position.set(x, 0.92, 1.95);
+const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.05), new THREE.MeshBasicMaterial({ color: 0xffffdd }));
+lens.position.set(x, 0.92, 2.13);
+bodyPivot.add(popup, lens);
+});
+} else if (modelKey === 'S14') {
+const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 0.5), darkMat);
+splitter.position.set(0, 0.25, 2.15);
+const lip = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.18, 0.25), paintMat);
+lip.position.set(0, 0.95, -2.15);
+bodyPivot.add(splitter, lip);
+} else if (modelKey === 'R32') {
+const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.08, 0.35), darkMat);
+wingBlade.position.set(0, 1.25, -2.1);
+[-0.75, 0.75].forEach(x => {
+const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.35, 0.25), darkMat);
+strut.position.set(x, 1.05, -2.1);
+bodyPivot.add(strut);
+});
+[-0.65, -0.35, 0.35, 0.65].forEach(x => {
+const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 16), new THREE.MeshBasicMaterial({ color: 0xff1111 }));
+tail.rotation.x = Math.PI / 2;
+tail.position.set(x, 0.62, -2.26);
+bodyPivot.add(tail);
+});
+bodyPivot.add(wingBlade);
+}
+const wheelPositions = [
+{ x: -0.95, y: 0.38, z: 1.4, front: true },
+{ x:  0.95, y: 0.38, z: 1.4, front: true },
+{ x: -0.95, y: 0.38, z: -1.4, front: false },
+{ x:  0.95, y: 0.38, z: -1.4, front: false }
+];
+wheelPositions.forEach(wp => {
+const pivot = new THREE.Group();
+pivot.position.set(wp.x, wp.y, wp.z);
+const tire = new THREE.Mesh(
+new THREE.CylinderGeometry(0.38, 0.38, 0.28, 20),
+new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.8 })
+);
+tire.rotation.z = Math.PI / 2;
+const rim = new THREE.Mesh(
+new THREE.CylinderGeometry(0.24, 0.24, 0.29, 12),
+new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.2 })
+);
+rim.rotation.z = Math.PI / 2;
+const wheelMesh = new THREE.Group();
+wheelMesh.add(tire, rim);
+pivot.add(wheelMesh);
+carContainer.add(pivot);
+wheels.push({ pivot, mesh: wheelMesh, isFront: wp.front, side: Math.sign(wp.x) });
+});
+}
+function loadCustomGLB(event) {
+const file = event.target.files[0];
+if (!file) return;
+const url = URL.createObjectURL(file);
+const loader = new THREE.GLTFLoader();
+loader.load(url, (gltf) => {
+while(bodyPivot.children.length > 0) bodyPivot.remove(bodyPivot.children[0]);
+const model = gltf.scene;
+model.scale.set(1.2, 1.2, 1.2);
+bodyPivot.add(model);
+});
+}
+// ==========================================
+// 5. TIRE SMOKE PARTICLE SYSTEM & SKID MARKS
+// ==========================================
+const smokeParticles = [];
+const smokeGeo = new THREE.SphereGeometry(0.45, 7, 7);
+function spawnTireSmoke() {
+[-0.85, 0.85].forEach(sideOffset => {
+const smokeMat = new THREE.MeshBasicMaterial({
+color: 0xe6e8ed,
+transparent: true,
+opacity: 0.42
+});
+const puff = new THREE.Mesh(smokeGeo, smokeMat);
+const offset = new THREE.Vector3(sideOffset, 0.25, -1.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
+puff.position.copy(physics.pos).add(offset);
+// Random drift velocity for cloud dispersion
+puff.userData = {
+vel: new THREE.Vector3((Math.random() - 0.5) * 1.5, 1.2 + Math.random() * 1.0, (Math.random() - 0.5) * 1.5),
+life: 1.0
+};
+scene.add(puff);
+smokeParticles.push(puff);
+});
+}
+function updateTireSmoke(dt) {
+for (let i = smokeParticles.length - 1; i >= 0; i--) {
+const p = smokeParticles[i];
+p.userData.life -= dt * 1.15;
+if (p.userData.life <= 0) {
+scene.remove(p);
+p.material.dispose();
+smokeParticles.splice(i, 1);
+} else {
+p.position.addScaledVector(p.userData.vel, dt);
+p.scale.addScalar(dt * 3.2); // Expand cloud
+p.material.opacity = p.userData.life * 0.38;
+}
+}
+}
+const skidMarks = [];
+const skidMat = new THREE.MeshBasicMaterial({ color: 0x08080a });
+const skidGeo = new THREE.PlaneGeometry(0.42, 0.7);
+skidGeo.rotateX(-Math.PI / 2);
+function spawnSkidMarks() {
+[-0.85, 0.85].forEach(sideOffset => {
+const mark = new THREE.Mesh(skidGeo, skidMat);
+const offset = new THREE.Vector3(sideOffset, 0.08, -1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
+mark.position.copy(physics.pos).add(offset);
+mark.rotation.y = physics.heading;
+scene.add(mark);
+skidMarks.push(mark);
+if (skidMarks.length > 350) scene.remove(skidMarks.shift());
+});
+}
+// ==========================================
+// 6. PHYSICS ENGINE & DYNO BINDINGS
+// ==========================================
+const physics = {
+pos: new THREE.Vector3(0, 0, 0),
+vel: new THREE.Vector3(0, 0, 0),
+heading: 0,
+angularVel: 0,
+steerAngle: 0,
+enginePower: 50,
+brakePower: 40,
+maxSteer: 0.62,
+steerSpeed: 5.0,
+turnSpeed: 3.5,
+lateralGrip: 2.6,
+handbrakeGrip: 0.75,
+rollingDrag: 0.986,
+angularDrag: 0.87,
+camberRad: 0.1
+};
+function selectCar(modelKey, btnEl) {
+document.querySelectorAll('.car-btn').forEach(b => b.classList.remove('active'));
+btnEl.classList.add('active');
+const p = carPresets[modelKey];
+physics.enginePower = p.hp;
+physics.maxSteer = p.steer;
+physics.lateralGrip = p.grip;
+document.getElementById('tune-hp').value = p.hp;
+document.getElementById('val-hp').innerText = ${p.hp * 10} HP;
+document.getElementById('tune-steer').value = Math.round(p.steer * 90);
+document.getElementById('val-steer').innerText = ${Math.round(p.steer * 90)}°;
+document.getElementById('tune-grip').value = Math.round(p.grip * 10);
+document.getElementById('val-grip').innerText = ${Math.round((p.grip / 2.8) * 100)}%;
+buildCarMesh(modelKey);
+}
+document.getElementById('tune-hp').addEventListener('input', e => {
+physics.enginePower = Number(e.target.value);
+document.getElementById('val-hp').innerText = ${physics.enginePower * 10} HP;
+});
+document.getElementById('tune-steer').addEventListener('input', e => {
+const deg = Number(e.target.value);
+physics.maxSteer = deg / 90;
+document.getElementById('val-steer').innerText = ${deg}°;
+});
+document.getElementById('tune-grip').addEventListener('input', e => {
+const val = Number(e.target.value);
+physics.lateralGrip = val / 10;
+document.getElementById('val-grip').innerText = ${Math.round((physics.lateralGrip / 2.8) * 100)}%;
+});
+document.getElementById('tune-camber').addEventListener('input', e => {
+const deg = Number(e.target.value);
+physics.camberRad = deg * (Math.PI / 180);
+document.getElementById('val-camber').innerText = -${deg}°;
+});
+buildCarMesh('S13');
+const keys = { w: false, a: false, s: false, d: false, space: false };
+window.addEventListener('keydown', e => {
+initAudio(); // Auto-start Web Audio on first keypress
+const k = e.key.toLowerCase();
+if (k === 'w' || k === 'arrowup') keys.w = true;
+if (k === 's' || k === 'arrowdown') keys.s = true;
+if (k === 'a' || k === 'arrowleft') keys.a = true;
+if (k === 'd' || k === 'arrowright') keys.d = true;
+if (e.code === 'Space') keys.space = true;
+if (k === 'r') {
+physics.pos.set(0, 0, 0);
+physics.vel.set(0, 0, 0);
+physics.heading = 0;
+physics.angularVel = 0;
+}
+});
+window.addEventListener('keyup', e => {
+const k = e.key.toLowerCase();
+if (k === 'w' || k === 'arrowup') keys.w = false;
+if (k === 's' || k === 'arrowdown') keys.s = false;
+if (k === 'a' || k === 'arrowleft') keys.a = false;
+if (k === 'd' || k === 'arrowright') keys.d = false;
+if (e.code === 'Space') keys.space = false;
+});
+// ==========================================
+// 7. MAIN SIMULATION LOOP
+// ==========================================
+let driftScore = 0;
+let smokeTimer = 0;
+const clock = new THREE.Clock();
+function animate() {
+requestAnimationFrame(animate);
+const dt = Math.min(clock.getDelta(), 0.05);
+const forward = new THREE.Vector3(Math.sin(physics.heading), 0, Math.cos(physics.heading));
+const right = new THREE.Vector3(Math.cos(physics.heading), 0, -Math.sin(physics.heading));
+// Steering
+let targetSteer = 0;
+if (keys.a) targetSteer += physics.maxSteer;
+if (keys.d) targetSteer -= physics.maxSteer;
+physics.steerAngle += (targetSteer - physics.steerAngle) * physics.steerSpeed * dt;
+// Throttle, Turbo Spool & Blow-off Trigger
+if (keys.w) {
+physics.vel.addScaledVector(forward, physics.enginePower * dt);
+turboBoost = Math.min(turboBoost + dt * 1.4, 1.0);
+wasThrottlePressed = true;
+} else {
+if (wasThrottlePressed) {
+triggerBlowOffValve();
+wasThrottlePressed = false;
+}
+turboBoost = Math.max(turboBoost - dt * 2, 0);
+}
+if (keys.s) physics.vel.addScaledVector(forward, -physics.brakePower * dt);
+let forwardSpeed = physics.vel.dot(forward);
+let lateralSpeed = physics.vel.dot(right);
+// Rotation
+if (Math.abs(forwardSpeed) > 0.5) {
+const dir = forwardSpeed > 0 ? 1 : -1;
+const hbMult = keys.space ? 1.38 : 1.0;
+physics.angularVel += physics.steerAngle * physics.turnSpeed * dir * hbMult * dt;
+}
+physics.heading += physics.angularVel * dt;
+physics.angularVel *= physics.angularDrag;
+// Lateral Slip
+const grip = keys.space ? physics.handbrakeGrip : physics.lateralGrip;
+lateralSpeed -= lateralSpeed * Math.min(grip * dt, 1);
+physics.vel.copy(forward).multiplyScalar(forwardSpeed).addScaledVector(right, lateralSpeed);
+physics.vel.multiplyScalar(physics.rollingDrag);
+physics.pos.addScaledVector(physics.vel, dt);
+// Transform Car & Wheels
+carContainer.position.copy(physics.pos);
+carContainer.rotation.y = physics.heading;
+bodyPivot.rotation.z = THREE.MathUtils.clamp(-lateralSpeed * 0.015, -0.14, 0.14);
+wheels.forEach(w => {
+w.pivot.rotation.y = w.isFront ? physics.steerAngle : 0;
+w.mesh.rotation.z = (Math.PI / 2) + (w.isFront ? physics.camberRad * w.side : 0.03 * w.side);
+w.mesh.rotation.x += forwardSpeed * dt * 1.5;
+});
+// Drift Angle & Clipping Zone Check
+const speed = physics.vel.length();
+let slipAngleDeg = 0;
+if (speed > 4) {
+const velDir = physics.vel.clone().normalize();
+slipAngleDeg = Math.round(Math.acos(THREE.MathUtils.clamp(forward.dot(velDir), -1, 1)) * (180 / Math.PI));
+}
+let activeClip = null;
+for (const z of clippingZones) {
+if (physics.pos.distanceTo(z.pos) < z.radius) {
+activeClip = z;
+break;
+}
+}
+const clipEl = document.getElementById('clip-status');
+if (activeClip) {
+clipEl.innerText = CLIPPING ZONE: ${activeClip.label} (2X POINTS!);
+clipEl.style.color = '#00ffcc';
+} else {
+clipEl.innerText = CLIPPING ZONE: NONE;
+clipEl.style.color = '#888';
+}
+const isDrifting = (slipAngleDeg > 12 && slipAngleDeg < 88 && speed > 6) || (keys.space && speed > 8);
+if (isDrifting) {
+const multiplier = activeClip ? 4 : 2;
+driftScore += Math.round(slipAngleDeg * speed * dt * multiplier);
+spawnSkidMarks();
+smokeTimer += dt;
+if (smokeTimer > 0.035) {
+spawnTireSmoke();
+smokeTimer = 0;
+}
+}
+updateTireSmoke(dt);
+// Update Synthesized Audio Pitch & Volume
+if (audioCtx && audioCtx.state === 'running') {
+// Simulated 4-gear RPM curve + wheelspin rev bounce
+const gearSpeed = (speed % 14) / 14;
+const revBoost = (keys.w && isDrifting) ? 0.35 : (keys.w ? 0.2 : 0);
+const rpmRatio = THREE.MathUtils.clamp(gearSpeed * 0.7 + revBoost + (speed / 65), 0.1, 1.3);
+const freq = currentPitchBase + (rpmRatio * 145);
+engineOsc1.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+engineOsc2.frequency.setTargetAtTime(freq * 1.98, audioCtx.currentTime, 0.05);
+engineFilter.frequency.setTargetAtTime(220 + rpmRatio * 950, audioCtx.currentTime, 0.05);
+engineGain.gain.setTargetAtTime(keys.w ? 0.12 : 0.06, audioCtx.currentTime, 0.08);
+// Tire Screech Volume & Pitch
+const targetScreech = isDrifting ? Math.min((slipAngleDeg / 55) * 0.14, 0.14) : 0;
+screechGain.gain.setTargetAtTime(targetScreech, audioCtx.currentTime, 0.06);
+screechFilter.frequency.setTargetAtTime(1150 + (speed * 12), audioCtx.currentTime, 0.06);
+}
+document.getElementById('score').innerText = ${driftScore.toLocaleString()} PTS;
+document.getElementById('angle').innerText = ANGLE: ${slipAngleDeg}° | SPEED: ${Math.round(speed * 3.6)} KM/H;
+// Dynamic Chase Camera
+const camOffset = new THREE.Vector3(0, 4.2, -9.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
+camera.position.lerp(physics.pos.clone().add(camOffset), 6.5 * dt);
+camera.lookAt(physics.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+renderer.render(scene, camera);
+}
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+animate();
+ </script>
 </body>
 </html>
