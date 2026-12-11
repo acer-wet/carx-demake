@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Private Drift Sim Prototype</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; }
+        #hud {
+            position: absolute; top: 20px; left: 20px; color: #fff;
+            background: rgba(0, 0, 0, 0.6); padding: 15px; border-radius: 8px;
+            pointer-events: none; user-select: none;
+        }
+        .stat { font-size: 20px; margin-bottom: 5px; font-weight: bold; }
+        .sub { font-size: 13px; color: #aaa; }
+    </style>
+</head>
+<body>
+    <div id="hud">
+        <div class="stat" id="score">DRIFT SCORE: 0</div>
+        <div class="stat" id="angle">ANGLE: 0°</div>
+        <div class="sub">Controls: WASD / Arrows to Drive | SPACE for Handbrake</div>
+    </div>
+
+    <!-- Load Three.js from CDN -->
+    <script src="https://cloudflare.com"></script>
+    <script>
+        // 1. SCENE SETUP
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a2e);
+        scene.fog = new THREE.Fog(0x1a1a2e, 40, 180);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(50, 100, 50);
+        scene.add(dirLight);
+
+        // Track Grid (Visual reference for speed/sliding)
+        const gridHelper = new THREE.GridHelper(600, 120, 0x00ffcc, 0x333344);
+        scene.add(gridHelper);
+
+        // 2. CAR MESH (Placeholder Box Body + Spoiler)
+        const carGroup = new THREE.Group();
+        const bodyGeo = new THREE.BoxGeometry(2, 0.8, 4.4);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff2a55, roughness: 0.3 });
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        bodyMesh.position.y = 0.6;
+        carGroup.add(bodyMesh);
+
+        const cabinGeo = new THREE.BoxGeometry(1.6, 0.6, 2.2);
+        const cabinMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+        const cabinMesh = new THREE.Mesh(cabinGeo, cabinMat);
+        cabinMesh.position.set(0, 1.2, -0.2);
+        carGroup.add(cabinMesh);
+
+        scene.add(carGroup);
+
+        // Tire Marks Array
+        const skidMarks = [];
+        const skidMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
+        const skidGeo = new THREE.PlaneGeometry(0.4, 0.6);
+        skidGeo.rotateX(-Math.PI / 2);
+
+        // 3. CARX-STYLE DRIFT PHYSICS VARIABLES
+        const physics = {
+            pos: new THREE.Vector3(0, 0, 0),
+            vel: new THREE.Vector3(0, 0, 0),
+            heading: 0,           // Car facing angle (radians)
+            angularVel: 0,        // Spin speed
+            steerAngle: 0,        // Front wheel angle
+            
+            // Tuning Parameters (Tweak these to change drift feel!)
+            enginePower: 48,      // Acceleration force
+            brakePower: 35,       // Braking force
+            maxSteer: 0.65,       // Max steering angle (radians)
+            steerSpeed: 4.5,      // How fast wheels turn
+            turnSpeed: 3.4,       // Rotational responsiveness
+            lateralGrip: 2.8,     // Lower = more slide/ice; Higher = more grip
+            handbrakeGrip: 0.8,   // Grip when holding Spacebar
+            rollingDrag: 0.985,   // Air/rolling resistance
+            angularDrag: 0.88     // Stops car from spinning out uncontrollably
+        };
+
+        let driftScore = 0;
+
+        // 4. INPUT HANDLING
+        const keys = { w: false, a: false, s: false, d: false, space: false };
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 'arrowup') keys.w = true;
+            if (k === 's' || k === 'arrowdown') keys.s = true;
+            if (k === 'a' || k === 'arrowleft') keys.a = true;
+            if (k === 'd' || k === 'arrowright') keys.d = true;
+            if (e.code === 'Space') keys.space = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 'arrowup') keys.w = false;
+            if (k === 's' || k === 'arrowdown') keys.s = false;
+            if (k === 'a' || k === 'arrowleft') keys.a = false;
+            if (k === 'd' || k === 'arrowright') keys.d = false;
+            if (e.code === 'Space') keys.space = false;
+        });
+
+        // 5. MAIN PHYSICS & RENDER LOOP
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05); // Cap delta time
+
+            // Forward and Right direction vectors based on car heading
+            const forward = new THREE.Vector3(Math.sin(physics.heading), 0, Math.cos(physics.heading));
+            const right = new THREE.Vector3(Math.cos(physics.heading), 0, -Math.sin(physics.heading));
+
+            // Steering input
+            let targetSteer = 0;
+            if (keys.a) targetSteer += physics.maxSteer;
+            if (keys.d) targetSteer -= physics.maxSteer;
+            physics.steerAngle += (targetSteer - physics.steerAngle) * physics.steerSpeed * dt;
+
+            // Throttle & Braking
+            if (keys.w) {
+                physics.vel.addScaledVector(forward, physics.enginePower * dt);
+            }
+            if (keys.s) {
+                physics.vel.addScaledVector(forward, -physics.brakePower * dt);
+            }
+
+            // Decompose velocity into Forward speed and Sideways (Lateral) slip speed
+            let forwardSpeed = physics.vel.dot(forward);
+            let lateralSpeed = physics.vel.dot(right);
+
+            // Apply Rotation (Car turns based on speed and steering)
+            if (Math.abs(forwardSpeed) > 0.5) {
+                const dir = forwardSpeed > 0 ? 1 : -1;
+                const handbrakeBoost = keys.space ? 1.35 : 1.0; // Handbrake kicks rear out
+                physics.angularVel += physics.steerAngle * physics.turnSpeed * dir * handbrakeBoost * dt;
+            }
+            physics.heading += physics.angularVel * dt;
+            physics.angularVel *= physics.angularDrag;
+
+            // Apply Lateral Friction (The core of CarX drift physics)
+            const currentGrip = keys.space ? physics.handbrakeGrip : physics.lateralGrip;
+            lateralSpeed -= lateralSpeed * Math.min(currentGrip * dt, 1);
+
+            // Reconstruct final velocity vector
+            physics.vel.copy(forward).multiplyScalar(forwardSpeed).addScaledVector(right, lateralSpeed);
+            physics.vel.multiplyScalar(physics.rollingDrag);
+
+            // Update Car Position & Rotation
+            physics.pos.addScaledVector(physics.vel, dt);
+            carGroup.position.copy(physics.pos);
+            carGroup.rotation.y = physics.heading;
+
+            // Body Roll (Visual tilt when drifting)
+            bodyMesh.rotation.z = THREE.MathUtils.clamp(-lateralSpeed * 0.015, -0.15, 0.15);
+
+            // Calculate Drift Angle & Score
+            const speed = physics.vel.length();
+            let slipAngleDeg = 0;
+            if (speed > 4) {
+                const velDir = physics.vel.clone().normalize();
+                const dot = THREE.MathUtils.clamp(forward.dot(velDir), -1, 1);
+                slipAngleDeg = Math.round(Math.acos(dot) * (180 / Math.PI));
+            }
+
+            // Award points & spawn skid marks if sliding between 12° and 85°
+            if (slipAngleDeg > 12 && slipAngleDeg < 85 && speed > 6) {
+                driftScore += Math.round(slipAngleDeg * speed * dt * 2);
+                spawnSkidMarks();
+            }
+
+            // Update HUD
+            document.getElementById('score').innerText = `DRIFT SCORE: ${driftScore.toLocaleString()}`;
+            document.getElementById('angle').innerText = `ANGLE: ${slipAngleDeg}°`;
+
+            // Smooth Chase Camera (Lags slightly behind drift angle like CarX)
+            const camOffset = new THREE.Vector3(0, 4.5, -10).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
+            const targetCamPos = physics.pos.clone().add(camOffset);
+            camera.position.lerp(targetCamPos, 6 * dt);
+            camera.lookAt(physics.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+
+            renderer.render(scene, camera);
+        }
+
+        function spawnSkidMarks() {
+            [-0.8, 0.8].forEach(sideOffset => {
+                const mark = new THREE.Mesh(skidGeo, skidMat);
+                const offset = new THREE.Vector3(sideOffset, 0.02, -1.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), physics.heading);
+                mark.position.copy(physics.pos).add(offset);
+                mark.rotation.y = physics.heading;
+                scene.add(mark);
+                skidMarks.push(mark);
+
+                if (skidMarks.length > 300) {
+                    const old = skidMarks.shift();
+                    scene.remove(old);
+                }
+            });
+        }
+
+        // Handle Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
