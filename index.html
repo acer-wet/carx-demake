@@ -7,7 +7,7 @@
         * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; user-select: none; }
         body { margin: 0; overflow: hidden; background: #0a0b10; color: #fff; }
         
-        /* Currency & Top Header Bar */
+        /* Top Header Bar */
         #top-bar {
             position: absolute; top: 0; left: 0; width: 100%; height: 60px;
             background: linear-gradient(180deg, rgba(10,11,16,0.95) 0%, rgba(10,11,16,0) 100%);
@@ -32,7 +32,7 @@
 
         /* MAIN MENU */
         #screen-main {
-            background: radial-gradient(circle at 70% 50%, rgba(255,42,85,0.08) 0%, rgba(10,11,16,0.75) 70%);
+            background: radial-gradient(circle at 70% 50%, rgba(255,42,85,0.08) 0%, rgba(10,11,16,0.72) 70%);
             align-items: flex-start;
         }
         .menu-title { font-size: 54px; font-weight: 900; line-height: 1; margin-bottom: 10px; font-style: italic; }
@@ -82,6 +82,10 @@
         input[type=range] { width: 100%; accent-color: #ff2a55; cursor: pointer; }
         .swatch-row { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
         .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
+        .upload-btn {
+            width: 100%; margin-top: 12px; padding: 8px; background: #1c1c28;
+            border: 1px dashed #666; color: #aaa; font-size: 11px; cursor: pointer; border-radius: 4px;
+        }
 
         .bottom-bar { display: flex; justify-content: space-between; pointer-events: auto; }
         .btn-back {
@@ -100,7 +104,7 @@
         .track-card h3 { margin: 0 0 8px 0; color: #00ffcc; }
         .track-card p { font-size: 13px; color: #aaa; margin: 0 0 15px 0; }
 
-        /* IN-GAME HUD (Hidden until driving) */
+        /* IN-GAME HUD */
         #hud {
             position: absolute; top: 70px; left: 25px; display: none;
             background: rgba(15, 15, 22, 0.85); border-left: 4px solid #ff2a55;
@@ -117,7 +121,6 @@
 </head>
 <body>
 
-    <!-- TOP BAR -->
     <div id="top-bar">
         <div class="brand">CARX<span>WEB</span> // PRIVATE</div>
         <div class="cash-box" id="cash-display">$25,000 CR</div>
@@ -145,12 +148,10 @@
                     <button class="tab-btn" onclick="switchTab('tab-dyno', this)">Dyno</button>
                 </div>
 
-                <!-- TAB 1: CAR DEALERSHIP -->
                 <div id="tab-shop" class="tab-content">
                     <div id="car-list"></div>
                 </div>
 
-                <!-- TAB 2: PERFORMANCE UPGRADES -->
                 <div id="tab-upgrades" class="tab-content" style="display:none;">
                     <div class="car-card">
                         <div><strong>Stage 3 Turbo Kit</strong><br><small style="color:#aaa">+150 HP Boost</small></div>
@@ -166,21 +167,17 @@
                     </div>
                 </div>
 
-                <!-- TAB 3: VISUAL CUSTOMIZATION -->
                 <div id="tab-visuals" class="tab-content" style="display:none;">
                     <div class="slider-label"><span>Body Paint Color</span></div>
                     <div class="swatch-row" id="paint-swatches"></div>
-                    
                     <div class="slider-label" style="margin-top:15px;"><span>Wheel Rim Finish</span></div>
                     <div class="swatch-row" id="rim-swatches"></div>
-
                     <div class="slider-group" style="margin-top:15px;">
                         <div class="slider-label"><span>Front Wheel Camber</span><span id="val-camber">-6°</span></div>
                         <input type="range" id="tune-camber" min="0" max="16" value="6">
                     </div>
-
                     <input type="file" id="glb-input" accept=".glb,.gltf" style="display:none" onchange="loadCustomGLB(event)">
-+ Import Custom .GLB Car
+                    <button class="upload-btn" onclick="document.getElementById('glb-input').click()">+ Import Custom .GLB Car</button>
 Engine Power500 HP
 
 
@@ -221,10 +218,7 @@ CLIPPING ZONE: NONE
 WASD/Arrows: Drive | SPACE: Handbrake | R: Reset
 
 FINISH & COLLECT CASH
-// ==========================================
-// 1. GAME STATE, ECONOMY & GARAGE DATA
-// ==========================================
-let gameMode = 'menu'; // 'menu', 'garage', 'race'
+let gameMode = 'menu';
 let playerCash = 25000;
 let currentCarId = 'S13';
 const carsDB = {
@@ -239,11 +233,8 @@ function openScreen(screenId) {
 document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
 document.getElementById('hud').style.display = 'none';
 document.getElementById('btn-exit-race').style.display = 'none';
-if (screenId) {
-document.getElementById(screenId).classList.add('active');
-}
+if (screenId) document.getElementById(screenId).classList.add('active');
 gameMode = (screenId === 'screen-garage') ? 'garage' : 'menu';
-// Show showroom floor in menus, hide race track
 trackGroup.visible = false;
 showroomGroup.visible = true;
 physics.pos.set(0, 0, 0);
@@ -332,7 +323,7 @@ document.getElementById('val-steer').innerText = ${Math.round(car.steer * 90)}°
 document.getElementById('tune-grip').value = Math.round(car.grip * 10);
 document.getElementById('val-grip').innerText = ${Math.round((car.grip / 2.8) * 100)}%;
 }
-// Paint & Rim Swatches
+// Swatches
 const paintColors = [0x2a9d8f, 0xe63946, 0x3a506b, 0xf4a261, 0xffffff, 0x18181c, 0x8338ec, 0xffbe0b];
 const rimColors = [0xd4af37, 0xffffff, 0x111111, 0xff2a55, 0x00ffcc, 0xc0c0c0];
 paintColors.forEach(hex => {
@@ -349,9 +340,7 @@ s.style.background = '#' + hex.toString(16).padStart(6, '0');
 s.onclick = () => { carsDB[currentCarId].rimColor = hex; buildCarMesh(carsDB[currentCarId]); };
 document.getElementById('rim-swatches').appendChild(s);
 });
-// ==========================================
-// 2. WEB AUDIO SYNTHESIZER
-// ==========================================
+// Web Audio Synth
 let audioCtx = null;
 let engineOsc1, engineOsc2, engineGain, engineFilter, screechGain, screechFilter, noiseBuffer;
 let turboBoost = 0, wasThrottlePressed = false, currentPitchBase = 55;
@@ -411,9 +400,7 @@ bovSource.start();
 bovSource.stop(audioCtx.currentTime + 0.4);
 turboBoost = 0;
 }
-// ==========================================
-// 3. SCENE, SHOWROOM & TRACKS
-// ==========================================
+// Three.js Scene
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0f111a);
 scene.fog = new THREE.Fog(0x0f111a, 60, 260);
@@ -425,7 +412,7 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.7));
 const sun = new THREE.DirectionalLight(0xffffff, 0.9);
 sun.position.set(50, 100, 50);
 scene.add(sun);
-// Showroom Turntable (Visible in Main Menu & Garage)
+// Showroom Turntable
 const showroomGroup = new THREE.Group();
 const turntable = new THREE.Mesh(
 new THREE.CylinderGeometry(4.5, 4.8, 0.2, 48),
@@ -496,7 +483,6 @@ clippingZones.push(
 { pos: new THREE.Vector3(92, 0.2, -114), radius: 11, label: "HAIRPIN CLIP" }
 );
 } else {
-// Ebisu Skidpad Arena
 const pad = new THREE.Mesh(
 new THREE.CylinderGeometry(95, 95, 0.1, 48),
 new THREE.MeshStandardMaterial({ color: 0x2c2f3a })
@@ -541,9 +527,7 @@ if (screechGain) screechGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05)
 alert(Run Complete! Earned $${earned.toLocaleString()} CR from ${driftScore.toLocaleString()} Drift Points!);
 openScreen('screen-main');
 }
-// ==========================================
-// 4. JDM CAR MESH BUILDER (S13, S14, R32)
-// ==========================================
+// Car Mesh Builder
 const carContainer = new THREE.Group();
 scene.add(carContainer);
 let bodyPivot = new THREE.Group();
@@ -630,9 +614,7 @@ model.scale.set(1.2, 1.2, 1.2);
 bodyPivot.add(model);
 });
 }
-// ==========================================
-// 5. TIRE SMOKE & SKID MARKS
-// ==========================================
+// Tire Smoke & Skid Marks
 const smokeParticles = new Array();
 const smokeGeo = new THREE.SphereGeometry(0.45, 7, 7);
 function spawnTireSmoke() {
@@ -675,9 +657,7 @@ skidMarks.push(mark);
 if (skidMarks.length > 350) scene.remove(skidMarks.shift());
 });
 }
-// ==========================================
-// 6. PHYSICS & DYNO BINDINGS
-// ==========================================
+// Physics & Dyno Bindings
 const physics = {
 pos: new THREE.Vector3(0, 0, 0),
 vel: new THREE.Vector3(0, 0, 0),
@@ -733,16 +713,13 @@ if (e.code === 'Space') keys.space = false;
 });
 // Init Default Car
 buildCarMesh(carsDB['S13']);
-// ==========================================
-// 7. MAIN RENDER & PHYSICS LOOP
-// ==========================================
+// Main Render & Physics Loop
 let driftScore = 0, smokeTimer = 0, showroomAngle = 0.6;
 const clock = new THREE.Clock();
 function animate() {
 requestAnimationFrame(animate);
 const dt = Math.min(clock.getDelta(), 0.05);
 if (gameMode !== 'race') {
-// SHOWROOM / GARAGE ROTATING CAMERA
 showroomAngle += dt * 0.35;
 carContainer.position.set(0, 0, 0);
 carContainer.rotation.y = 0;
@@ -761,7 +738,6 @@ camera.lookAt(camOffsetX * 0.6, 0.8, 0);
 renderer.render(scene, camera);
 return;
 }
-// ACTIVE RACE PHYSICS
 const forward = new THREE.Vector3(Math.sin(physics.heading), 0, Math.cos(physics.heading));
 const right = new THREE.Vector3(Math.cos(physics.heading), 0, -Math.sin(physics.heading));
 let targetSteer = 0;
